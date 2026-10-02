@@ -5,8 +5,8 @@ mod task;
 
 #[doc(hidden)]
 pub use linkme;
-pub use registry::{PARAM_REGISTRY, PARAM_TABLES};
-pub use table::{ParamTable, TableReadGuard, TableWriteGuard};
+pub use registry::{PARAM_TABLES, ParamRegistry};
+pub use table::{ParamReadGuard, ParamReceiver, ParamTable, ParamWriteGuard};
 pub use task::{Request, Response, entry, request};
 
 /// Declare a globally discoverable parameter table.

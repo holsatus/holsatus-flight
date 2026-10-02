@@ -45,7 +45,7 @@ pub async fn main() -> ! {
                         // TODO: This is hacky. Subsystems should not modify parameter tables directly
                         if let Some(table) = TABLES.get(idx as usize) {
                             info!("[{}] Setting acc calib: {:?}", ID, calibration);
-                            table.pure_write().await.acc_cal = calibration;
+                            table.waking_write().await.acc_cal = calibration;
 
                             use crate::params::{Request, request};
                             request(Request::SaveTable(table.name())).await;
@@ -72,7 +72,7 @@ pub async fn main() -> ! {
                         if let Some(table) = TABLES.get(idx as usize) {
                             // TODO: This is hacky. Subsystems should not modify parameter tables directly
                             info!("[{}] Setting acc calib: {:?}", ID, calibration_bias);
-                            table.pure_write().await.gyr_cal.bias = calibration_bias.into();
+                            table.waking_write().await.gyr_cal.bias = calibration_bias.into();
 
                             use crate::params::{Request, request};
                             request(Request::SaveTable(table.name())).await;

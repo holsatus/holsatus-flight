@@ -16,20 +16,18 @@ pub static PARAM_TABLES: [&'static ParamTable<dyn mav_param::Node>];
 /// This is a zero-sized handle: the tables themselves live in [`PARAM_TABLES`].
 pub struct ParamRegistry;
 
-pub static PARAM_REGISTRY: ParamRegistry = ParamRegistry;
-
 impl ParamRegistry {
     /// Iterate over every parameter table known to the firmware.
-    pub fn iter(&self) -> impl Iterator<Item = &'static ParamTable<dyn mav_param::Node>> {
+    pub fn iter() -> impl Iterator<Item = &'static ParamTable<dyn mav_param::Node>> {
         PARAM_TABLES.iter().copied()
     }
 
     /// Look up a table by its identifier (the fragment before the `.`).
-    pub fn get_table(&self, name: &str) -> Option<&'static ParamTable<dyn mav_param::Node>> {
-        self.iter().find(|table| table.name() == name)
+    pub fn get_table(name: &str) -> Option<&'static ParamTable<dyn mav_param::Node>> {
+        Self::iter().find(|table| table.name() == name)
     }
 
-    pub async fn get_param(&self, raw_ident: &[u8; 16]) -> Result<Value, ParamError> {
+    pub async fn get_param(raw_ident: &[u8; 16]) -> Result<Value, ParamError> {
         // Ensure the provided raw_identifier can be converted into a valid identifier
         let ident = Ident::try_from(raw_ident).map_err(|_| ParamError::InvalidIdentifier)?;
 
@@ -40,9 +38,7 @@ impl ParamRegistry {
             .ok_or(ParamError::NoTableFragment)?;
 
         // Find the table matching the 'table_ident' specifier
-        let table = self
-            .get_table(table_ident)
-            .ok_or(ParamError::NoMachingTable)?;
+        let table = Self::get_table(table_ident).ok_or(ParamError::NoMachingTable)?;
 
         // Find the parameter 'param_ident' in the table
         let reader = table.pure_read().await;
@@ -52,7 +48,7 @@ impl ParamRegistry {
         Ok(value)
     }
 
-    pub async fn set_param(&self, raw_ident: &[u8; 16], value: Value) -> Result<Ident, ParamError> {
+    pub async fn set_param(raw_ident: &[u8; 16], value: Value) -> Result<Ident, ParamError> {
         // Ensure the provided raw_identifier can be converted into a valid identifier
         let ident = Ident::try_from(raw_ident).map_err(|_| ParamError::InvalidIdentifier)?;
 
@@ -63,15 +59,13 @@ impl ParamRegistry {
             .ok_or(ParamError::NoTableFragment)?;
 
         // Find the table matching the 'table_ident' specifier
-        let table = self
-            .get_table(table_ident)
-            .ok_or(ParamError::NoMachingTable)?;
+        let table = Self::get_table(table_ident).ok_or(ParamError::NoMachingTable)?;
 
         // Find the parameter 'param_ident' in the table and set its value
-        let mut writer = table.pure_write().await;
+        let mut writer = table.waking_write().await;
         mav_param::set_value(&mut *writer, param_ident, value).ok_or(ParamError::NoMachingParam)?;
 
-        table.notify();
+        table.commit_written();
 
         Ok(ident)
     }
@@ -81,7 +75,7 @@ impl ParamRegistry {
 mod test {
     use mav_param::{Ident, Value};
 
-    use crate::params::ParamError;
+    use crate::params::{ParamError, registry::ParamRegistry};
 
     #[derive(mav_param::Tree)]
     struct Data1 {
@@ -115,9 +109,7 @@ mod test {
     fn test_expected_outputs() {
         futures_executor::block_on(async move {
             let get = async |name: &str| {
-                super::PARAM_REGISTRY
-                    .get_param(Ident::from_str_truncated(name).as_raw())
-                    .await
+                ParamRegistry::get_param(Ident::from_str_truncated(name).as_raw()).await
             };
 
             assert_eq!(get("t1.entry1").await, Ok(Value::F32(3.14)));
@@ -136,15 +128,11 @@ mod test {
     fn test_set_then_get_param() {
         futures_executor::block_on(async move {
             let set = async |name: &str, value: Value| {
-                super::PARAM_REGISTRY
-                    .set_param(Ident::from_str_truncated(name).as_raw(), value)
-                    .await
+                ParamRegistry::set_param(Ident::from_str_truncated(name).as_raw(), value).await
             };
 
             let get = async |name: &str| {
-                super::PARAM_REGISTRY
-                    .get_param(Ident::from_str_truncated(name).as_raw())
-                    .await
+                ParamRegistry::get_param(Ident::from_str_truncated(name).as_raw()).await
             };
 
             // Initial values are good

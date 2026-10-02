@@ -120,14 +120,14 @@ impl super::CommandHandler for ParamCommand {
         &self,
         mut serial: impl Read<Error = EmbeddedIoError> + Write<Error = EmbeddedIoError>,
     ) -> Result<(), EmbeddedIoError> {
-        use crate::params::PARAM_REGISTRY;
+        use crate::params::ParamRegistry;
         match self {
             ParamCommand::List => {
                 serial
                     .write_all(b"Enumerating all system parameters..\n\r")
                     .await?;
 
-                for table in PARAM_REGISTRY.iter() {
+                for table in ParamRegistry::iter() {
                     let read = table.pure_read().await;
                     for maybe_param in mav_param::param_iter_named(&*read, table.name()) {
                         match maybe_param {
@@ -156,7 +156,7 @@ impl super::CommandHandler for ParamCommand {
                     return Ok(());
                 };
 
-                let Some(table) = PARAM_REGISTRY.get_table(module) else {
+                let Some(table) = ParamRegistry::get_table(module) else {
                     serial.write_all(b"[warn] No such table exists\n\r").await?;
                     return Ok(());
                 };
@@ -185,12 +185,12 @@ impl super::CommandHandler for ParamCommand {
                     return Ok(());
                 };
 
-                let Some(table) = PARAM_REGISTRY.get_table(module) else {
+                let Some(table) = ParamRegistry::get_table(module) else {
                     serial.write_all(b"[warn] No such table exists\n\r").await?;
                     return Ok(());
                 };
 
-                let mut table = table.pure_write().await;
+                let mut table = table.waking_write().await;
 
                 let Some(table_value) = mav_param::get_value(&*table, param) else {
                     serial

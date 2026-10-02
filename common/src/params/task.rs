@@ -5,7 +5,7 @@ use mav_param::Ident;
 use sequential_storage::cache::NoCache;
 
 use crate::{
-    errors::adapter::sequential_storage::SequentialError, params::registry::PARAM_REGISTRY,
+    errors::adapter::sequential_storage::SequentialError, params::registry::ParamRegistry,
     sync::procedure::Procedure,
 };
 
@@ -64,17 +64,15 @@ impl<F: NorFlash> StorageTask<F> {
         info!("[param_storage]: Starting parameter preload");
 
         // Ensure all parameter tables are loaded early at startup
-        for table in PARAM_REGISTRY.iter() {
-            if let Err(error) = self.handle_load_table(table.name()).await {
-                error!("[param_storage]: Error: {:?}", error);
-            }
+        if let Err(error) = self.handle_load_all().await {
+            error!("[param_storage]: Setup error: {:?}", error);
         }
 
         info!("[param_storage]: Preload finished, looping");
 
         loop {
             if let Err(error) = self.run_inner().await {
-                error!("[param_storage]: Error: {:?}", error);
+                error!("[param_storage]: Loop error: {:?}", error);
             }
         }
     }
@@ -99,7 +97,7 @@ impl<F: NorFlash> StorageTask<F> {
 
     /// Save all parameters in all tables to persistent storage
     pub async fn handle_save_all(&mut self) -> Result<(), Error> {
-        for table in PARAM_REGISTRY.iter() {
+        for table in ParamRegistry::iter() {
             self.handle_save_table(table.name()).await?;
         }
 
@@ -108,16 +106,14 @@ impl<F: NorFlash> StorageTask<F> {
 
     /// Save a single parameter to persistent storage
     pub async fn handle_save_param(&mut self, ident: Ident) -> Result<(), Error> {
-        let value = PARAM_REGISTRY.get_param(ident.as_raw()).await?;
+        let value = ParamRegistry::get_param(ident.as_raw()).await?;
         self.storage.save(ident, value).await?;
         Ok(())
     }
 
     /// Save an entire table of parameters to persistent storage.
     pub async fn handle_save_table(&mut self, name: &str) -> Result<(), Error> {
-        let table = PARAM_REGISTRY
-            .get_table(name)
-            .ok_or(ParamError::NoMachingTable)?;
+        let table = ParamRegistry::get_table(name).ok_or(ParamError::NoMachingTable)?;
         let params = table.pure_read().await;
 
         for result in mav_param::param_iter_named(&*params, name) {
@@ -130,10 +126,8 @@ impl<F: NorFlash> StorageTask<F> {
 
     /// Load all parameters from persistent storage for a given table
     pub async fn handle_load_table(&mut self, name: &str) -> Result<(), Error> {
-        let table = PARAM_REGISTRY
-            .get_table(name)
-            .ok_or(ParamError::NoMachingTable)?;
-        let mut params = table.pure_write().await;
+        let table = ParamRegistry::get_table(name).ok_or(ParamError::NoMachingTable)?;
+        let mut params = table.waking_write().await;
 
         let mut load_iter = self.storage.load_iter().await?;
         while let Some((key, WrappedValue(value))) = load_iter
@@ -163,7 +157,41 @@ impl<F: NorFlash> StorageTask<F> {
             mav_param::set_value(&mut *params, param_ident, value);
         }
 
-        table.notify();
+        Ok(())
+    }
+
+    /// Load all parameters from persistent storage for a given table
+    pub async fn handle_load_all(&mut self) -> Result<(), Error> {
+        let mut load_iter = self.storage.load_iter().await?;
+        while let Some((key, WrappedValue(value))) = load_iter
+            .next(&mut [0u8; 32])
+            .await
+            .map_err(SequentialError::from)?
+        {
+            let Ok(ident) = Ident::try_from(&key) else {
+                error!("[param_storage] Invalid identifier, {:?}", key);
+                continue;
+            };
+
+            let Some((table_ident, param_ident)) = ident.as_str().split_once('.') else {
+                error!("[param_storage] No table fragment: {:?}", ident.as_str());
+                continue;
+            };
+
+            let Some(table) = ParamRegistry::get_table(table_ident) else {
+                error!("[param_storage] Unknown table fragment: {:?}", table_ident);
+                continue;
+            };
+
+            let mut params = table.silent_write().await;
+
+            mav_param::set_value(&mut *params, param_ident, value);
+        }
+
+        // We are not tracking which individual tables were updated, so notify all
+        for table in ParamRegistry::iter() {
+            table.commit_written();
+        }
 
         Ok(())
     }

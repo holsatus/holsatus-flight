@@ -8,7 +8,10 @@ use mavio::{
     prelude::MaybeVersioned,
 };
 
-use crate::mavlink::{MavlinkServer, params::Identity};
+use crate::{
+    mavlink::{MavlinkServer, params::Identity},
+    params::ParamRegistry,
+};
 
 pub fn value_from_mav_bytewise(param_value: f32, param_type: MavParamType) -> Option<Value> {
     use mav_param::value::from_bytewise;
@@ -76,10 +79,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamRequestRead {
             return Ok(());
         }
 
-        match crate::params::PARAM_REGISTRY
-            .get_param(&self.param_id)
-            .await
-        {
+        match ParamRegistry::get_param(&self.param_id).await {
             Ok(value) => {
                 send_parameter_value(server, Identity::from(&frame), value, &self.param_id).await?;
             }
@@ -116,13 +116,13 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamRequestList {
 
         // Not super nice to iterate through the tables twice
         let mut param_count = 0;
-        for table in crate::params::PARAM_REGISTRY.iter() {
+        for table in ParamRegistry::iter() {
             param_count += table.size_hint().await as u16;
         }
 
         // Construct a message for each parameter
         let mut param_index = 0;
-        for table in crate::params::PARAM_REGISTRY.iter() {
+        for table in ParamRegistry::iter() {
             let read = table.pure_read().await;
             for maybe_param in mav_param::param_iter_named(&*read, table.name()) {
                 match maybe_param {
@@ -177,10 +177,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamSet {
             return Ok(());
         };
 
-        match crate::params::PARAM_REGISTRY
-            .set_param(&self.param_id, value)
-            .await
-        {
+        match ParamRegistry::set_param(&self.param_id, value).await {
             Ok(ident) => {
                 debug!(
                     "[mavlink] Set the parameter {:?} to {:?}",
@@ -194,10 +191,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamSet {
             }
         }
 
-        match crate::params::PARAM_REGISTRY
-            .get_param(&self.param_id)
-            .await
-        {
+        match ParamRegistry::get_param(&self.param_id).await {
             Ok(value) => {
                 send_parameter_value(server, Identity::from(&frame), value, &self.param_id).await?;
             }
