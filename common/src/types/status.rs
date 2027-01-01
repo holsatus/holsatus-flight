@@ -51,7 +51,7 @@ bitflags::bitflags! {
         const USB_CONNECTED = 1 << 12;
 
         /// **Bit 13** - The ESKF estimator is not producing reliable values.
-        const ESKF_BAD_ESTIMATE = 1 << 12;
+        const ESKF_BAD_ESTIMATE = 1 << 13;
     }
 }
 
