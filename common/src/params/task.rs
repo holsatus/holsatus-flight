@@ -68,6 +68,11 @@ impl<F: NorFlash> StorageTask<F> {
             error!("[param_storage]: Setup error: {:?}", error);
         }
 
+        // Notify all awaiting tasks only after loading everything
+        for table in ParamRegistry::iter() {
+            table.mark_loaded();
+        }
+
         info!("[param_storage]: Preload finished, looping");
 
         loop {

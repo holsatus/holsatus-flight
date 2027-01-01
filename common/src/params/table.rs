@@ -136,7 +136,7 @@ impl<T: ?Sized> ParamTable<T> {
         self.name
     }
 
-    /// Obtain a read-only lock on the table, loading persisted values first.
+    /// Obtain a read-only lock on the table, waiting for values to be loaded.
     ///
     /// This only needs to be called for the first reading of the table. Once it
     /// has loaded, subsequent reads return immediately from RAM.
@@ -151,7 +151,7 @@ impl<T: ?Sized> ParamTable<T> {
 
     /// Obtain an exclusive write-capable lock on this table.
     ///
-    /// Once the [`TableWriteGuard`] is dropped, all waiting tasks will be notified.
+    /// Once the [`ParamWriteGuard`] is dropped, all waiting tasks will be notified.
     pub fn waking_write(&self) -> impl Future<Output = ParamWriteGuard<'_, T>> {
         self.params.write().map(|guard| ParamWriteGuard {
             guard,
@@ -162,7 +162,7 @@ impl<T: ?Sized> ParamTable<T> {
     /// Obtain an exclusive write-capable lock on this table.
     ///
     /// This writer will NOT increment the generation or wake.
-    /// Use [`ParamTable::notify`] to wake all subscribed tasks.
+    /// Use [`ParamTable::commit_written`] to wake all subscribed tasks.
     pub fn silent_write(&self) -> impl Future<Output = ParamWriteGuard<'_, T>> {
         self.params
             .write()
@@ -180,14 +180,24 @@ impl<T: ?Sized> ParamTable<T> {
         self.waiters.wake_all();
     }
 
-    /// Ensure that persisted values for this table have been loaded into RAM.
+    /// Mark this table as loaded, unblocking waiting readers.
     ///
-    /// This is idempotent and safe to call concurrently: the first caller
-    /// performs the load, while any others wait for it to complete.
+    /// Called by the parameter storage task after persisted values have been
+    /// applied, or when loading failed / nothing was stored. Readers then
+    /// proceed with whatever is currently in RAM — the compiled-in defaults if
+    /// loading failed.
+    pub(crate) fn mark_loaded(&self) {
+        self.loaded.store(true, Ordering::Release);
+        self.waiters.wake_all();
+    }
+
+    /// Wait for the parameter storage task to finish loading persisted values
+    /// for this table into RAM.
     pub async fn await_loaded(&self) {
         _ = self
             .waiters
-            .wait_for(|| self.loaded.load(Ordering::Acquire));
+            .wait_for(|| self.loaded.load(Ordering::Acquire))
+            .await;
     }
 }
 
@@ -201,5 +211,107 @@ impl ParamTable<dyn mav_param::Node> {
         mav_param::param_iter(&*lock)
             .filter(|entry| entry.is_ok())
             .count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::sync::atomic::{AtomicI32, Ordering};
+
+    use futures::{FutureExt, task::SpawnExt};
+
+    use super::ParamTable;
+
+    #[derive(mav_param::Tree)]
+    struct TestData {
+        value: i32,
+    }
+
+    crate::const_default!(TestData => { value: 0 });
+
+    // Each test uses a uniquely named table. These are deliberately constructed
+    // directly with `ParamTable::new` rather than via `param_table!`, which would
+    // register into the global linkme slice and pollute other tests.
+
+    #[test]
+    fn read_pends_until_marked_loaded() {
+        let table = ParamTable::<TestData>::default("wp1_test_pend");
+
+        // No storage task has marked this table loaded yet, so `read()` must stay
+        // pending.
+        assert!(table.read().now_or_never().is_none());
+
+        table.mark_loaded();
+
+        // Once marked, it resolves immediately from RAM.
+        assert!(table.read().now_or_never().is_some());
+    }
+
+    #[test]
+    fn read_after_mark_loaded_returns_current_values() {
+        let table = ParamTable::<TestData>::default("wp1_test_current");
+
+        table.mark_loaded();
+
+        let guard = table
+            .read()
+            .now_or_never()
+            .expect("read should resolve after mark_loaded");
+        assert_eq!(guard.value, 0);
+    }
+
+    #[test]
+    fn blocked_reader_observes_load_sequence() {
+        let table = ParamTable::<TestData>::default("wp1_test_seq");
+        static READ_VALUE: AtomicI32 = AtomicI32::new(-1);
+
+        let mut pool = futures_executor::LocalPool::new();
+
+        // Reader: blocks in `read()` until the storage task marks the table
+        // loaded, then observes whatever value was written.
+        pool.spawner()
+            .spawn(async {
+                let guard = TABLE.read().await;
+                READ_VALUE.store(guard.value, Ordering::SeqCst);
+            })
+            .unwrap();
+
+        // Storage task: the exact `handle_load_all` sequence — silent write,
+        // then `commit_written`, then `mark_loaded`.
+        pool.spawner()
+            .spawn(async {
+                {
+                    let mut writer = TABLE.silent_write().await;
+                    writer.value = 42;
+                }
+                TABLE.commit_written();
+                TABLE.mark_loaded();
+            })
+            .unwrap();
+
+        pool.run();
+
+        assert_eq!(READ_VALUE.load(Ordering::SeqCst), 42);
+    }
+
+    #[test]
+    fn generation_wait_still_fires_after_mark_loaded() {
+        let table = ParamTable::<TestData>::default("wp1_test_generation");
+
+        table.mark_loaded();
+
+        // Snapshot the generation and subscribe before any further commit.
+        let generation = table.generation.load(Ordering::Acquire);
+        let mut wait = core::pin::pin!(table.waiters.wait_for(|| {
+            table.generation.load(Ordering::Acquire) != generation
+        }));
+
+        assert!(wait.as_mut().now_or_never().is_none());
+
+        // A later commit (as a fresh parameter write would perform) must still
+        // wake the waiter even though the table is already loaded.
+        table.commit_written();
+
+        assert!(wait.as_mut().now_or_never().is_some());
     }
 }
