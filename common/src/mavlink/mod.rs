@@ -363,7 +363,7 @@ impl MavlinkServer {
             Either3::Third(Err(error)) => {
                 error!(
                     "[mavlink] Encountered an error reading from port: {:?}",
-                    self.interface.stream.name()
+                    self.interface.stream_id
                 );
                 return Err(Error::Io {
                     err: error.into(),
