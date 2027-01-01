@@ -3,11 +3,11 @@ use crate::{
     shell::{CLEAR_SCREEN, INTERRUPT},
     utils::u_types::{UBuffer, UFloat},
 };
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Ticker, Timer};
 use embedded_cli::{
-    arguments::{FromArgument, FromArgumentError},
     Command,
+    arguments::{FromArgument, FromArgumentError},
 };
 use embedded_io_async::{Read, Write};
 use ufmt::uwriteln;

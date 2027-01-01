@@ -1,5 +1,5 @@
 use ahrs::Ahrs;
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use nalgebra::{UnitQuaternion, Vector3};
 
 use crate::{get_ctrl_freq, signals as s, utils::rot_matrix::rot_x_180};

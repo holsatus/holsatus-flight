@@ -1,7 +1,6 @@
 use embedded_io::ReadExactError;
 use embedded_io_async::BufRead;
 
-
 #[allow(async_fn_in_trait)]
 pub trait BufReadExt: BufRead {
     async fn skip_until(&mut self, delim: u8) -> Result<usize, ReadExactError<Self::Error>> {

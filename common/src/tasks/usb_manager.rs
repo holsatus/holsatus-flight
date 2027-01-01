@@ -3,13 +3,13 @@ use crate::serial::IoStreamRaw;
 use crate::signals as s;
 use crate::types::device::HardwareInfo;
 use embassy_futures::join::join3;
-use embassy_time::{with_timeout, Duration, Timer};
-use embassy_usb::class::cdc_acm::{BufferedReceiver, Sender};
+use embassy_time::{Duration, Timer, with_timeout};
 use embassy_usb::UsbDevice;
+use embassy_usb::class::cdc_acm::{BufferedReceiver, Sender};
 use embassy_usb::{
+    Builder, Config,
     class::cdc_acm::{CdcAcmClass, State},
     driver::Driver,
-    Builder, Config,
 };
 use embedded_io::{Error, ErrorKind};
 use grantable_io::GrantableIo;
@@ -147,7 +147,7 @@ impl<D: Driver<'static>> embedded_io_async::Write for UsbWriter<D> {
     }
 
     async fn flush(&mut self) -> Result<(), Self::Error> {
-        self.usb_writer.flush().await.map_err(|e|e.kind())
+        self.usb_writer.flush().await.map_err(|e| e.kind())
     }
 }
 
@@ -210,7 +210,7 @@ impl<D: Driver<'static>> embedded_io_async::Read for UsbReader<D> {
             return Err(embedded_io::ErrorKind::NotConnected);
         }
 
-        self.usb_reader.read(buf).await.map_err(|e|e.kind())
+        self.usb_reader.read(buf).await.map_err(|e| e.kind())
     }
 }
 

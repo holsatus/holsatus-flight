@@ -1,5 +1,5 @@
-use super::super::{params::TABLE, Message, CHANNEL};
-use crate::mavlink::{messages::Generator, Target};
+use super::super::{CHANNEL, Message, params::TABLE};
+use crate::mavlink::messages::Generator;
 use embassy_time::{Duration, Ticker};
 
 #[embassy_executor::task]
@@ -9,9 +9,8 @@ pub async fn service_heartbeat() -> ! {
 
     loop {
         CHANNEL
-            .send(Message::SendGenerator {
+            .send(Message::Broadcast {
                 generator: Generator::Heartbeat,
-                target: Target::Broadcast,
             })
             .await;
 

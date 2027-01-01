@@ -55,7 +55,10 @@ impl<R: embedded_io_async::BufRead> BufReadExt for R {}
 pub trait BufParser {
     type Packet;
     type Error;
-    async fn read_from<R: BufReadExt + Read>(&mut self, reader: R) -> Result<Self::Packet, BufParserError<Self::Error, R::Error>>;
+    async fn read_from<R: BufReadExt + Read>(
+        &mut self,
+        reader: R,
+    ) -> Result<Self::Packet, BufParserError<Self::Error, R::Error>>;
 }
 
 pub enum BufParserError<P, R> {

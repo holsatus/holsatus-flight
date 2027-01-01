@@ -1,3 +1,5 @@
+use nalgebra::UnitQuaternion;
+
 pub trait SetFlightMode {
     type FlightModeKind;
     fn set_flight_mode(mode: Self::FlightModeKind);
@@ -6,7 +8,16 @@ pub trait SetFlightMode {
     fn set_thrust_setpoint(thrust: f32);
 }
 
-use nalgebra::UnitQuaternion;
+pub enum VehicleKind {
+    Multicopter,
+    Fixedwing,
+}
+
+pub const VEHICLE_KIND: VehicleKind = cfg_select! {
+    feature = "multicopter" => VehicleKind::Multicopter,
+    feature = "fixedwing" => VehicleKind::Fixedwing,
+    _ => compile_error!("A vehicle-kind feature must be selected.")
+};
 
 pub type Vehicle = cfg_select! {
     feature = "multicopter" => crate::multicopter::Multicopter,

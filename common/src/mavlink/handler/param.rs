@@ -44,7 +44,6 @@ pub fn value_into_mav_bytewise(value: Value) -> (f32, MavParamType) {
 
 async fn send_parameter_value(
     server: &mut MavlinkServer,
-    target: Identity,
     value: mav_param::Value,
     raw_ident: &[u8; 16],
 ) -> Result<(), crate::mavlink::Error> {
@@ -59,7 +58,7 @@ async fn send_parameter_value(
         param_index: u16::MAX,
     };
 
-    server.send_mav_message(&message, target.into()).await?;
+    server.send_frame(&message).await?;
 
     Ok(())
 }
@@ -68,7 +67,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamRequestRead {
     async fn handle_inner(
         self,
         server: &mut MavlinkServer,
-        frame: Frame<V>,
+        _frame: Frame<V>,
     ) -> Result<(), crate::mavlink::Error> {
         let target = Identity {
             sys: self.target_system,
@@ -81,7 +80,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamRequestRead {
 
         match ParamRegistry::get_param(&self.param_id).await {
             Ok(value) => {
-                send_parameter_value(server, Identity::from(&frame), value, &self.param_id).await?;
+                send_parameter_value(server, value, &self.param_id).await?;
             }
             Err(error) => match core::str::from_utf8(&self.param_id) {
                 Ok(ident) => error!(
@@ -103,7 +102,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamRequestList {
     async fn handle_inner(
         self,
         server: &mut MavlinkServer,
-        frame: Frame<V>,
+        _frame: Frame<V>,
     ) -> Result<(), crate::mavlink::Error> {
         let target = Identity {
             sys: self.target_system,
@@ -140,12 +139,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamRequestList {
 
                         param_index += 1;
 
-                        let target = Identity {
-                            sys: frame.system_id(),
-                            com: frame.component_id(),
-                        };
-
-                        server.send_mav_message(&message, target.into()).await?;
+                        server.send_frame(&message).await?;
                     }
                     Err(_) => error!("[mavlink] A parameter could not be fetched"),
                 }
@@ -160,7 +154,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamSet {
     async fn handle_inner(
         self,
         server: &mut MavlinkServer,
-        frame: Frame<V>,
+        _frame: Frame<V>,
     ) -> Result<(), crate::mavlink::Error> {
         let target_id = Identity {
             sys: self.target_system,
@@ -193,7 +187,7 @@ impl<V: MaybeVersioned> super::Handler<V> for ParamSet {
 
         match ParamRegistry::get_param(&self.param_id).await {
             Ok(value) => {
-                send_parameter_value(server, Identity::from(&frame), value, &self.param_id).await?;
+                send_parameter_value(server, value, &self.param_id).await?;
             }
             Err(error) => {
                 error!("[mavlink] Could not get the parameter: {:?}", error,);

@@ -1,8 +1,8 @@
 use crate::utils::crc8::Crc8;
 
 use super::{
-    packet_address::PacketAddress, packet_containers::RawPacket, packet_type::PacketType, Error,
-    CRSF_MAX_LEN, CRSF_SYNC_BYTE,
+    CRSF_MAX_LEN, CRSF_SYNC_BYTE, Error, packet_address::PacketAddress,
+    packet_containers::RawPacket, packet_type::PacketType,
 };
 
 pub mod device_ping;

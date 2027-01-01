@@ -122,7 +122,7 @@ pub async fn main(serial_id: &'static str) -> ! {
                             }
                         }
                         None | Some(Err(crate::parsers::crsf::Error::NoSyncByte)) => {
-                            continue 'reading
+                            continue 'reading;
                         } // The buffer is empty
                         Some(Err(err)) => {
                             crsf.reset();
@@ -148,5 +148,8 @@ pub enum BufParserError<P, R> {
 pub trait BufParser {
     type Packet;
     type Error;
-    async fn read_from<R: BufRead>(&mut self, reader: R) -> Result<Self::Packet, BufParserError<Self::Error, R::Error>>;
+    async fn read_from<R: BufRead>(
+        &mut self,
+        reader: R,
+    ) -> Result<Self::Packet, BufParserError<Self::Error, R::Error>>;
 }

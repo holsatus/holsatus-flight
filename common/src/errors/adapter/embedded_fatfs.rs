@@ -11,7 +11,9 @@ use crate::errors::HolsatusError;
 pub enum EmbeddedFatfsError {
     #[error("An error occured with the underlying I/O device.")]
     IoDevice,
-    #[error("A read operation cannot be completed because an end of a file has been reached prematurely.")]
+    #[error(
+        "A read operation cannot be completed because an end of a file has been reached prematurely."
+    )]
     UnexpectedEof,
     #[error("A write operation cannot be completed because `Write::write` returned 0.")]
     WriteZero,

@@ -1,4 +1,4 @@
-use embassy_time::{with_timeout, Duration, Timer};
+use embassy_time::{Duration, Timer, with_timeout};
 use embedded_cli::Command;
 use embedded_io_async::{Read, Write};
 use ufmt::{uDisplay, uwrite};
@@ -8,7 +8,7 @@ use crate::{
     errors::adapter::embedded_io::EmbeddedIoError,
     tasks::{
         calibrator::Sensor,
-        commander::{message::*, PROCEDURE},
+        commander::{PROCEDURE, message::*},
     },
     utils::u_types::UBuffer,
 };

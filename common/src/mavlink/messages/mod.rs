@@ -121,7 +121,6 @@ define_message_set! {
         RcChannelsScaled,
         AutopilotVersion,
         LocalPositionNed,
-        LocalPositionNedSystemGlobalOffset,
         LinkNodeStatus,
         GpsRawInt,
         ProtocolVersion,
@@ -134,8 +133,17 @@ pub trait Generate: Sized + mavio::Message {
 
 impl Generate for Heartbeat {
     fn generate() -> Result<Self, Error> {
+        let vehicle_type = match crate::vehicle::VEHICLE_KIND {
+            crate::vehicle::VehicleKind::Multicopter => {
+                mavio::dialects::minimal::enums::MavType::Quadrotor
+            }
+            crate::vehicle::VehicleKind::Fixedwing => {
+                mavio::dialects::minimal::enums::MavType::FixedWing
+            }
+        };
+
         Ok(Heartbeat {
-            type_: mavio::dialects::minimal::enums::MavType::Quadrotor,
+            type_: vehicle_type,
             autopilot: mavio::dialects::minimal::enums::MavAutopilot::Generic,
             base_mode: mav_mode::get(),
             custom_mode: 0,
@@ -331,25 +339,6 @@ impl Generate for LocalPositionNed {
             msg.vx = eskf_estimate.vel[0];
             msg.vy = eskf_estimate.vel[1];
             msg.vz = eskf_estimate.vel[2];
-        }
-
-        Ok(msg)
-    }
-}
-
-impl Generate for LocalPositionNedSystemGlobalOffset {
-    fn generate() -> Result<Self, Error> {
-        let mut msg = LocalPositionNedSystemGlobalOffset::default();
-
-        if let Some(eskf_estimate) = crate::signals::ESKF_ESTIMATE.try_get() {
-            msg.time_boot_ms = time::ms_u32();
-
-            msg.x = eskf_estimate.acc_bias[0];
-            msg.y = eskf_estimate.acc_bias[1];
-            msg.z = eskf_estimate.acc_bias[2];
-            msg.roll = eskf_estimate.gyr_bias[0];
-            msg.pitch = eskf_estimate.gyr_bias[1];
-            msg.yaw = eskf_estimate.gyr_bias[2];
         }
 
         Ok(msg)

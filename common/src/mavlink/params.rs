@@ -7,6 +7,8 @@ use crate::mavlink::messages::Generator;
 pub struct Parameters {
     /// The MAVLink identity of this system + component
     pub id: Identity,
+    /// The MAVLink identity of the GCS in command
+    pub gcs: Identity,
     /// Duration of time with no messages before a peer is considered timedo ut.
     pub timeout_ms: u16,
     /// Duration of time (interval) between sending heartbeat messages.
@@ -32,6 +34,7 @@ crate::const_default!(
         timeout_ms: 3000,
         hb_dur_ms: 1000,
         id: Identity { sys: 1, com: 1 },
+        gcs: Identity { sys: 255, com: 1 },
         stream: arr_opt_from_slice(&[
             Stream {
                 message_id: Generator::ScaledImu as u32,
@@ -43,19 +46,15 @@ crate::const_default!(
             },
             Stream {
                 message_id: Generator::LocalPositionNed as u32,
-                interval_ms: 50,
-            },
-            Stream {
-                message_id: Generator::AttitudeQuaternion as u32,
-                interval_ms: 50,
-            },
-            Stream {
-                message_id: Generator::LocalPositionNedSystemGlobalOffset as u32,
                 interval_ms: 500,
             },
             Stream {
+                message_id: Generator::AttitudeQuaternion as u32,
+                interval_ms: 100,
+            },
+            Stream {
                 message_id: Generator::GpsRawInt as u32,
-                interval_ms: 200,
+                interval_ms: 500,
             }
         ])
     }

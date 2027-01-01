@@ -1,8 +1,8 @@
 use core::future::Future;
 
 use block_device_adapters::BufStream;
-pub use block_device_driver::slice_to_blocks_mut;
 pub use block_device_driver::BlockDevice;
+pub use block_device_driver::slice_to_blocks_mut;
 use embassy_time::Instant;
 use embassy_time::Timer;
 use embedded_fatfs::{FileSystem, FsOptions};
@@ -10,9 +10,9 @@ use embedded_io_async_061::Write as _;
 use heapless::{String, Vec};
 use postcard::to_slice;
 
-use crate::errors::adapter::postcard::PostcardError;
 use crate::errors::BlackboxError;
 use crate::errors::HolsatusError;
+use crate::errors::adapter::postcard::PostcardError;
 use crate::signals::BLACKBOX_QUEUE;
 use crate::types::blackbox::LoggableType;
 

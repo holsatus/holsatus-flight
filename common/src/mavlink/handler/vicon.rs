@@ -1,4 +1,4 @@
-use mavio::{default_dialect::messages::ViconPositionEstimate, prelude::MaybeVersioned, Frame};
+use mavio::{Frame, default_dialect::messages::ViconPositionEstimate, prelude::MaybeVersioned};
 use nalgebra::SMatrix;
 use num_traits::Zero;
 

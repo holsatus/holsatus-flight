@@ -1,6 +1,6 @@
 use crate::errors::CalibrationError;
 
-use super::{sens3d::Calib3D, FeedbackHandle, MagCalib};
+use super::{FeedbackHandle, MagCalib, sens3d::Calib3D};
 
 #[derive(Debug, PartialEq, Clone)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]

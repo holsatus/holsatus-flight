@@ -1,7 +1,7 @@
 use core::ops::SubAssign;
 
 use heapless::Deque;
-use maitake_sync::{blocking::DefaultMutex, WaitQueue};
+use maitake_sync::{WaitQueue, blocking::DefaultMutex};
 use mutex::{BlockingMutex, ConstInit, ScopedRawMutex};
 
 pub struct Broadcast<T, const N: usize, M: ScopedRawMutex = DefaultMutex> {

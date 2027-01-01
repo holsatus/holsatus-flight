@@ -1,5 +1,5 @@
-use embassy_time::{with_timeout, Duration};
-use ublox::{proto23::PacketRef, FixedBuffer, Parser, UbxPacket};
+use embassy_time::{Duration, with_timeout};
+use ublox::{FixedBuffer, Parser, UbxPacket, proto23::PacketRef};
 
 #[embassy_executor::task]
 pub async fn main(stream_id: &'static str) -> ! {

@@ -1,11 +1,11 @@
 use super::{
+    CRSF_MAX_LEN, Error,
     packet_address::PacketAddress,
     packet_definitions::{
-        device_ping::DevicePing, link_statistics::LinkStatistics,
-        rc_channels_packed::RcChannelsPacked, AnyPayload,
+        AnyPayload, device_ping::DevicePing, link_statistics::LinkStatistics,
+        rc_channels_packed::RcChannelsPacked,
     },
     packet_type::PacketType,
-    Error, CRSF_MAX_LEN,
 };
 
 /// Represents a packet
@@ -108,13 +108,13 @@ impl RawPacket {
 
 #[cfg(test)]
 mod tests {
+    use crate::parsers::crsf::CRSF_SYNC_BYTE;
     use crate::parsers::crsf::packet_address::PacketAddress;
     use crate::parsers::crsf::packet_containers::{ExtendedPacket, Packet};
     use crate::parsers::crsf::packet_definitions::device_ping::DevicePing;
     use crate::parsers::crsf::packet_definitions::link_statistics::LinkStatistics;
     use crate::parsers::crsf::packet_definitions::rc_channels_packed::RcChannelsPacked;
     use crate::parsers::crsf::packet_definitions::{ExtendedPayload, Payload};
-    use crate::parsers::crsf::CRSF_SYNC_BYTE;
 
     #[test]
     fn test_rc_channels_packed_dump_and_parse() {

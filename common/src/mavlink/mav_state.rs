@@ -1,6 +1,6 @@
+use mavio::dialects::common::enums::MavState as MavStateInner;
 ///! Module for interacting with the systems MAV_STATE bitflag.
 use portable_atomic::{AtomicU8, Ordering};
-use mavio::dialects::common::enums::MavState as MavStateInner;
 
 pub struct MavState {
     state: AtomicU8,
@@ -23,9 +23,8 @@ impl MavState {
 
                 (raw_flag != mav_state as u8).then(|| {
                     if super::CHANNEL
-                        .try_send(super::Message::SendGenerator {
+                        .try_send(super::Message::Broadcast {
                             generator: super::messages::Generator::Heartbeat,
-                            target: super::Target::Broadcast,
                         })
                         .is_err()
                     {

@@ -1,4 +1,4 @@
-use super::{sens3d::Calib3D, AccCalib};
+use super::{AccCalib, sens3d::Calib3D};
 
 use crate::*;
 

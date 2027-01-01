@@ -302,9 +302,11 @@ mod tests {
 
         // Snapshot the generation and subscribe before any further commit.
         let generation = table.generation.load(Ordering::Acquire);
-        let mut wait = core::pin::pin!(table.waiters.wait_for(|| {
-            table.generation.load(Ordering::Acquire) != generation
-        }));
+        let mut wait = core::pin::pin!(
+            table
+                .waiters
+                .wait_for(|| { table.generation.load(Ordering::Acquire) != generation })
+        );
 
         assert!(wait.as_mut().now_or_never().is_none());
 

@@ -1,10 +1,9 @@
-
 #[macro_export]
 macro_rules! get_or_warn {
     ($rcv:ident) => {
         async {
             loop {
-                use embassy_time::{with_timeout, Duration};
+                use embassy_time::{Duration, with_timeout};
                 match with_timeout(Duration::from_secs(1), $rcv.get()).await {
                     Ok(value) => break value,
                     Err(_) => trace!("{}: Awaiting value for <{}>", ID, stringify!($rcv)),

@@ -7,7 +7,7 @@ use crate::errors::Debounce;
 use crate::mavlink::handler::Handler;
 use crate::sync::channel::Channel;
 use crate::{errors::adapter::embedded_io::EmbeddedIoError, mavlink::messages::Generator};
-use embassy_futures::select::{Either, Either3, select, select_array, select3};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 use embedded_io_async::{Read, Write};
 use heapless::Vec;
@@ -53,7 +53,7 @@ macro_rules! enforce_mav_target {
 // The tasks state and saved parameters
 struct MavlinkServer {
     param: Parameters,
-    interfaces: MultiInterface,
+    interface: Interface,
     next_peer_timeout: Option<(Identity, Instant)>,
 }
 
@@ -77,83 +77,35 @@ impl Interface {
         }
     }
 
-    pub fn has_peer(&self, peer_id: &Identity) -> bool {
-        self.peers.iter().any(|p| p.identity == *peer_id)
-    }
-
+    #[inline(never)]
     pub async fn send_frame(
         &mut self,
         message: &dyn mavio::Message,
         param: &Parameters,
     ) -> Result<(), Error> {
-        let frame = build_frame::<V2>(param, message, self.sequence.0)?;
+        let frame = mavio::Frame::builder()
+            .system_id(param.id.sys)
+            .component_id(param.id.com)
+            .sequence(self.sequence.0)
+            .version(V2::v())
+            .message(message)?
+            .build();
 
         let mut buffer = [0u8; 280];
         let bytes = frame.serialize(&mut buffer)?;
         let slice = &buffer[..bytes];
 
-        self.stream.write_all(slice).await.map_err(self.map_err())?;
+        self.stream
+            .write_all(slice)
+            .await
+            .map_err(|error| Error::Io {
+                err: error,
+                stream_id: self.stream_id,
+            })?;
 
         self.sequence += 1;
 
         Ok(())
-    }
-
-    /// Slightly crusty function to add an identifier to the io error.
-    fn map_err(&self) -> impl Fn(EmbeddedIoError) -> Error + use<'_> {
-        |err: EmbeddedIoError| Error::Io {
-            err,
-            stream_id: self.stream_id,
-        }
-    }
-}
-
-/// Handle multiple interfaces
-struct MultiInterface([Option<Interface>; MAX_NUM_INTERFACES]);
-
-impl MultiInterface {
-    pub fn new() -> Self {
-        Self([const { None }; MAX_NUM_INTERFACES])
-    }
-
-    pub fn _is_full(&self) -> bool {
-        self.0.iter().all(|elem| elem.is_some())
-    }
-
-    pub fn push(&mut self, port: Interface) -> Result<(), Interface> {
-        let mut index = 0;
-        loop {
-            match self.0.get_mut(index) {
-                Some(port_opt) => {
-                    if port_opt.is_none() {
-                        *port_opt = Some(port);
-                        return Ok(());
-                    } else {
-                        index += 1;
-                        continue;
-                    }
-                }
-                None => return Err(port),
-            }
-        }
-    }
-
-    /// Remove peers with the `peer_id` from all ports
-    fn _remove_peer_all(&mut self, identity: Identity) {
-        for port in self.iter_mut() {
-            port.peers.retain(|peer| peer.identity != identity);
-        }
-    }
-
-    /// Remove a peer from the specified port. This may be used when a peer
-    /// has timed out or is no longer reachable on the specified port.
-    fn _remove_peer(&mut self, stream_id: StreamId, peer_id: Identity) {
-        if let Some(port) = self
-            .iter_mut()
-            .find(|port| port.stream.name().id() == stream_id)
-        {
-            port.peers.retain(|peer| peer.identity != peer_id);
-        }
     }
 
     /// Find the next peer to timeout.
@@ -162,57 +114,28 @@ impl MultiInterface {
     /// inactive peers and remove them.
     fn find_next_peer_timeout(&mut self) -> Option<(Identity, Instant)> {
         let mut soonest_timeout = (Identity::default(), Instant::MAX);
-        for port in self.iter() {
-            if let Some(peer) = port.peers.iter().min_by_key(|p| p.last_seen) {
-                if peer.last_seen < soonest_timeout.1 {
-                    soonest_timeout = (peer.identity, peer.last_seen);
-                }
+        if let Some(peer) = self.peers.iter().min_by_key(|p| p.last_seen) {
+            if peer.last_seen < soonest_timeout.1 {
+                soonest_timeout = (peer.identity, peer.last_seen);
             }
         }
 
         (soonest_timeout.1 != Instant::MAX).then_some(soonest_timeout)
     }
 
-    pub async fn recv_frame(&mut self) -> (Result<Frame<V2>, EmbeddedIoError>, StreamId) {
-        let (result, index) = select_array(self.0.each_mut().map(|port_opt| async {
-            match port_opt.as_mut() {
-                Some(port) => loop {
-                    let buf = port.parser.buffer_to_fill();
-                    let bytes = port.stream.read(buf).await?;
+    pub async fn recv_frame(&mut self) -> Result<Frame<V2>, EmbeddedIoError> {
+        loop {
+            let buf = self.parser.buffer_to_fill();
+            let bytes = self.stream.read(buf).await?;
 
-                    if bytes == 0 {
-                        return Err(EmbeddedIoError::UnexpectedEof);
-                    }
-
-                    if let Some(frame) = port.parser.commit_bytes(bytes) {
-                        return Ok(frame);
-                    }
-                },
-                None => core::future::pending().await,
+            if bytes == 0 {
+                return Err(EmbeddedIoError::UnexpectedEof);
             }
-        }))
-        .await;
 
-        // This is not a very pretty way of getting the port_id
-        (
-            result,
-            self.0
-                .get(index)
-                .unwrap()
-                .as_ref()
-                .unwrap()
-                .stream
-                .name()
-                .id(),
-        )
-    }
-
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Interface> {
-        self.0.iter_mut().flatten()
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Interface> {
-        self.0.iter().flatten()
+            if let Some(frame) = self.parser.commit_bytes(bytes) {
+                return Ok(frame);
+            }
+        }
     }
 }
 
@@ -230,15 +153,10 @@ async fn stream_runner(id: u8) {
                 // as using a ticker, but it does degrade more gracefully
                 // during high throughput.
                 Some((generator, duration)) => loop {
-                    CHANNEL
-                        .send(Message::SendGenerator {
-                            generator,
-                            target: Target::Broadcast,
-                        })
-                        .await;
+                    CHANNEL.send(Message::Broadcast { generator }).await;
                     Timer::after(duration).await;
                 },
-                // We are not configured  to do anything, pend forever
+                // We are not configured to do anything, pend forever
                 None => core::future::pending::<()>().await,
             }
         })
@@ -342,9 +260,8 @@ impl From<StreamId> for Target {
 #[derive(Debug)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Message {
-    SendGenerator {
+    Broadcast {
         generator: messages::Generator,
-        target: Target,
     },
     StreamGenerator {
         generator: messages::Generator,
@@ -396,12 +313,10 @@ impl MavlinkServer {
 
         // Claim a serial port to be used
         let io_stream = crate::serial::claim(stream_id).unwrap();
-        let mut ports = MultiInterface::new();
-        ports.push(Interface::new(io_stream)).unwrap();
 
         Self {
             param,
-            interfaces: ports,
+            interface: Interface::new(io_stream),
             next_peer_timeout: None,
         }
     }
@@ -432,7 +347,7 @@ impl MavlinkServer {
         match select3(
             CHANNEL.receive(),
             next_peer_timeout,
-            self.interfaces.recv_frame(),
+            self.interface.recv_frame(),
         )
         .await
         {
@@ -442,17 +357,17 @@ impl MavlinkServer {
                 warn!("[mavlink] A peer timed out, refreshing peer list");
                 self.on_peer_timeout();
             }
-            Either3::Third((Ok(frame), port_id)) => {
-                self.handle_mav_frame(frame, port_id).await?;
+            Either3::Third(Ok(frame)) => {
+                self.handle_mav_frame(frame).await?;
             }
-            Either3::Third((Err(error), port_id)) => {
+            Either3::Third(Err(error)) => {
                 error!(
                     "[mavlink] Encountered an error reading from port: {:?}",
-                    port_id
+                    self.interface.stream.name()
                 );
                 return Err(Error::Io {
                     err: error.into(),
-                    stream_id: port_id,
+                    stream_id: self.interface.stream_id,
                 });
             }
         }
@@ -463,9 +378,9 @@ impl MavlinkServer {
     async fn handle_message(&mut self, message: Message) -> Result<(), Error> {
         match message {
             Message::Foo => todo!(),
-            Message::SendGenerator { generator, target } => {
+            Message::Broadcast { generator } => {
                 let message = generator.generate()?;
-                self.send_mav_message(&message, target).await?;
+                self.interface.send_frame(&message, &self.param).await?
             }
             Message::StreamGenerator { .. } => {
                 /* There are several cases that need to be handled here.
@@ -483,46 +398,9 @@ impl MavlinkServer {
         }
         Ok(())
     }
-
-    #[inline(never)]
-    async fn send_mav_message(
-        &mut self,
-        message: &dyn mavio::Message,
-        target: Target,
-    ) -> Result<(), Error> {
-        let send_target = target.into();
-        match send_target {
-            Target::Broadcast => {
-                for port in self.interfaces.iter_mut() {
-                    port.send_frame(message, &self.param).await?;
-                }
-            }
-            Target::Peers(peer_ids) => {
-                for peer_id in peer_ids.iter() {
-                    for port in self.interfaces.iter_mut().filter(|l| l.has_peer(peer_id)) {
-                        port.send_frame(message, &self.param).await?;
-                    }
-                }
-            }
-            Target::Ports(link_ids) => {
-                for stream_id in link_ids.iter() {
-                    if let Some(port) = self
-                        .interfaces
-                        .iter_mut()
-                        .find(|l| l.stream.name().id() == *stream_id)
-                    {
-                        port.send_frame(message, &self.param).await?;
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    async fn handle_mav_frame(&mut self, frame: Frame<V2>, port_id: StreamId) -> Result<(), Error> {
+    async fn handle_mav_frame(&mut self, frame: Frame<V2>) -> Result<(), Error> {
         // Register the frame with the link ID, updating the peer list
-        self.register_frame(&frame, port_id)?;
+        self.register_frame(&frame)?;
 
         use mavio::default_dialect::messages as m;
         match frame.message_id() {
@@ -543,12 +421,7 @@ impl MavlinkServer {
                 msg.target_system = frame.header().system_id();
                 msg.target_component = frame.header().component_id();
 
-                let target = Identity {
-                    sys: frame.system_id(),
-                    com: frame.component_id(),
-                };
-
-                self.send_mav_message(&msg, target.into()).await?;
+                self.interface.send_frame(&msg, &self.param).await?
             }
 
             // TODO: SetGpsGlobalOrigin::ID => (right click menu in QGroundControl)
@@ -632,49 +505,46 @@ impl MavlinkServer {
         Ok(())
     }
 
-    fn register_frame(&mut self, frame: &Frame<V2>, stream_id: StreamId) -> Result<(), Error> {
+    pub async fn send_frame(&mut self, message: &dyn mavio::Message) -> Result<(), Error> {
+        self.interface.send_frame(message, &self.param).await
+    }
+
+    fn register_frame(&mut self, frame: &Frame<V2>) -> Result<(), Error> {
         let frame_seen = Instant::now();
         let frame_identity = Identity::from(frame);
 
         // TODO: Maybe spacial behavior for heartbeats?
         // let is_heartbeat = frame.message_id() == Heartbeat::ID;
 
-        if let Some(interface) = self
-            .interfaces
+        match self
+            .interface
+            .peers
             .iter_mut()
-            .find(|i| i.stream_id == stream_id)
+            .find(|peer| peer.identity == frame_identity)
         {
-            match interface
-                .peers
-                .iter_mut()
-                .find(|peer| peer.identity == frame_identity)
-            {
-                Some(existing_peer) => {
-                    existing_peer.last_seen = frame_seen;
-                    existing_peer.num_received += 1;
-                }
-                None => {
-                    interface
-                        .peers
-                        .push(Peer {
-                            identity: frame_identity,
-                            last_seen: frame_seen,
-                            num_received: 0,
-                        })
-                        .map_err(|_| {
-                            error!(
-                                "[mavlink] Too many peers registered for link {:?}",
-                                stream_id
-                            );
-                            Error::MaxNumberPeers {
-                                max: MAX_NUM_PEERS as u8,
-                                stream_id,
-                            }
-                        })?;
-                }
+            Some(existing_peer) => {
+                existing_peer.last_seen = frame_seen;
+                existing_peer.num_received += 1;
             }
-        } else {
-            error!("[mavlink] Invalid link ID: {:?}", stream_id);
+            None => {
+                self.interface
+                    .peers
+                    .push(Peer {
+                        identity: frame_identity,
+                        last_seen: frame_seen,
+                        num_received: 0,
+                    })
+                    .map_err(|_| {
+                        error!(
+                            "[mavlink] Too many peers registered for link {:?}",
+                            self.interface.stream_id
+                        );
+                        Error::MaxNumberPeers {
+                            max: MAX_NUM_PEERS as u8,
+                            stream_id: self.interface.stream_id,
+                        }
+                    })?;
+            }
         }
 
         if self
@@ -713,18 +583,16 @@ impl MavlinkServer {
     /// Peers will only be removed from the links they timed out on.
     fn retain_active_peers(&mut self) {
         let now = Instant::now();
-        for interface in self.interfaces.iter_mut() {
-            interface.peers.retain(|peer| {
-                let retain = peer.last_seen + self.param.timeout() > now;
-                if !retain {
-                    debug!(
-                        "[mavlink] Peer {:?} timed out on stream {:?}",
-                        peer.identity, interface.stream_id
-                    );
-                }
-                retain
-            });
-        }
+        self.interface.peers.retain(|peer| {
+            let retain = peer.last_seen + self.param.timeout() > now;
+            if !retain {
+                debug!(
+                    "[mavlink] Peer {:?} timed out on stream {:?}",
+                    peer.identity, self.interface.stream_id
+                );
+            }
+            retain
+        });
     }
 
     /// Find the next peer to timeout.
@@ -733,26 +601,8 @@ impl MavlinkServer {
     /// inactive peers and remove them.
     fn update_next_peer_timeout(&mut self) {
         self.next_peer_timeout = self
-            .interfaces
+            .interface
             .find_next_peer_timeout()
             .map(|(identity, instant)| (identity, instant + self.param.timeout()))
     }
-}
-
-/// Build a MAVLink frame from the given parameters and message.
-/// The sequence number is incremented after building the frame.
-fn build_frame<V: Versioned>(
-    param: &Parameters,
-    message: &dyn mavio::Message,
-    sequence: u8,
-) -> Result<Frame<V>, Error> {
-    let message = mavio::Frame::builder()
-        .system_id(param.id.sys)
-        .component_id(param.id.com)
-        .sequence(sequence)
-        .version(V::v())
-        .message(message)?
-        .build();
-
-    Ok(message)
 }

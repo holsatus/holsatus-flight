@@ -1,4 +1,4 @@
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Ticker};
 use embedded_cli::Command;
 use embedded_io_async::{Read, Write};

@@ -123,16 +123,11 @@ impl<V: MaybeVersioned> super::Handler<V> for CommandUnion {
             return Ok(());
         }
 
-        let source = Identity {
-            sys: frame.system_id(),
-            com: frame.component_id(),
-        };
-
         let response = match self.command {
             MavCmd::SetMessageInterval => set_message_interval(&self).await,
             MavCmd::DoSetActuator => do_set_actuator(&self).await,
             MavCmd::ComponentArmDisarm => component_arm_disarm(&self).await,
-            MavCmd::RequestMessage => request_message(&self, source).await,
+            MavCmd::RequestMessage => request_message(&self).await,
             // TODO: MavCmd::DoSetHome => (right click menu in QGroundControl)
             _ => {
                 warn!("[mavlink] Unsupported command ID: {}", self.command as u32);
@@ -143,13 +138,13 @@ impl<V: MaybeVersioned> super::Handler<V> for CommandUnion {
         let message = CommandAck {
             command: self.command,
             result: response,
-            progress: 100, // Long-running commands?
+            progress: u8::MAX,
             result_param2: 0,
             target_system: frame.system_id(),
             target_component: frame.component_id(),
         };
 
-        server.send_mav_message(&message, source.into()).await?;
+        server.send_frame(&message).await?;
 
         Ok(())
     }
@@ -235,7 +230,7 @@ pub async fn component_arm_disarm(cmd: &CommandUnion) -> MavResult {
     mav_commander_request(command).await
 }
 
-pub async fn request_message(cmd: &CommandUnion, source: Identity) -> MavResult {
+pub async fn request_message(cmd: &CommandUnion) -> MavResult {
     let message_id = cmd.param1 as u32;
 
     let Some(generator) = Generator::from_id(message_id) else {
@@ -250,16 +245,10 @@ pub async fn request_message(cmd: &CommandUnion, source: Identity) -> MavResult 
     // AUTOPILOT_VERSION should also be sent for some reason, see:
     // https://mavlink.io/en/messages/common.html#AUTOPILOT_VERSION
 
+    CHANNEL.send(Message::Broadcast { generator }).await;
     CHANNEL
-        .send(Message::SendGenerator {
-            generator,
-            target: source.into(),
-        })
-        .await;
-    CHANNEL
-        .send(Message::SendGenerator {
+        .send(Message::Broadcast {
             generator: Generator::AutopilotVersion,
-            target: source.into(),
         })
         .await;
 

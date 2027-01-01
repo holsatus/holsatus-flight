@@ -1,6 +1,6 @@
+use mavio::default_dialect::enums::MavModeFlag;
 ///! Module for interacting with the systems MAV_MODE bitflag.
 use portable_atomic::{AtomicU8, Ordering};
-use mavio::default_dialect::enums::MavModeFlag;
 
 pub struct MavMode {
     mode: AtomicU8,
@@ -23,9 +23,8 @@ impl MavMode {
 
                 (raw_flag != mav_mode.bits()).then(|| {
                     if super::CHANNEL
-                        .try_send(super::Message::SendGenerator {
+                        .try_send(super::Message::Broadcast {
                             generator: super::messages::Generator::Heartbeat,
-                            target: super::Target::Broadcast,
                         })
                         .is_err()
                     {
