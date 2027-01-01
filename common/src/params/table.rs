@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn blocked_reader_observes_load_sequence() {
-        let table = ParamTable::<TestData>::default("wp1_test_seq");
+        static TABLE: ParamTable<TestData> = ParamTable::default("wp1_test_seq");
         static READ_VALUE: AtomicI32 = AtomicI32::new(-1);
 
         let mut pool = futures_executor::LocalPool::new();
