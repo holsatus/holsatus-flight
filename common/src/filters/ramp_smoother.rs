@@ -71,6 +71,35 @@ impl<const N: usize> Interpolate for SVector<f32, N> {
 
 impl Interpolate for UnitQuaternion<f32> {
     fn interpolate(&self, other: &Self, alpha: f32) -> Self {
-        Unit::new_normalize(self.lerp(other, alpha))
+        // `q` and `-q` are the same rotation. Interpolate towards whichever is
+        // closer: otherwise the path between near-antipodal quaternions (e.g.
+        // headings either side of ±180°) passes close to zero and sweeps the
+        // long way round.
+        let other = if self.coords.dot(&other.coords) < 0.0 {
+            -other.into_inner()
+        } else {
+            other.into_inner()
+        };
+
+        Unit::new_normalize(self.quaternion().lerp(&other, alpha))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quaternion_takes_the_shortest_path() {
+        let a = UnitQuaternion::from_euler_angles(0.0, 0.0, core::f32::consts::PI - 0.02);
+        let b = UnitQuaternion::from_euler_angles(0.0, 0.0, -core::f32::consts::PI + 0.02);
+
+        for step in 0..=10 {
+            let mid = a.interpolate(&b, step as f32 / 10.0);
+            // Every intermediate rotation stays within the 0.04 rad between
+            // the endpoints, rather than swinging through heading 0.
+            assert!(mid.angle_to(&a) <= 0.04 + 1e-4, "step {step}");
+            assert!(mid.angle_to(&b) <= 0.04 + 1e-4, "step {step}");
+        }
     }
 }
